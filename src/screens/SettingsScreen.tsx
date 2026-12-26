@@ -1,12 +1,13 @@
-import { useState } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
 import { Divider, List, ListItemButton, ListItemIcon, ListItemText, Stack, TextField, Typography } from '@mui/material'
 import DescriptionIcon from '@mui/icons-material/Description'
 import { DataSettings } from '../components/DataSettings'
 import { IcsExport } from '../components/IcsExport'
 import { ListEditor } from '../components/ListEditor'
+import { SyncSettings } from '../components/SyncSettings'
 import { ThemeToggle } from '../components/ThemeToggle'
 import { useAppData } from '../store/useAppData'
+import { useSyncedText } from '../store/useSyncedText'
 import { COUGH_QUESTION_ID } from '../lib/defaults'
 import { newId } from '../lib/db'
 import { parsePositiveInt } from '../lib/validation'
@@ -16,18 +17,23 @@ const nextOrder = (items: { order: number }[]) => Math.max(-1, ...items.map((i) 
 
 function GeneralSettings({ settings }: { settings: AppSettings }) {
   const { saveSettings } = useAppData()
-  const [name, setName] = useState(settings.dogName)
-  const [warn, setWarn] = useState(settings.warnValue === null ? '' : String(settings.warnValue))
-  const parsed = parsePositiveInt(warn)
+  const name = useSyncedText(settings.dogName)
+  const warn = useSyncedText(settings.warnValue === null ? '' : String(settings.warnValue))
+  const parsed = parsePositiveInt(warn.text)
   return (
     <>
-      <TextField label="Name des Hundes" value={name} fullWidth autoComplete="off"
-        onChange={(e) => { setName(e.target.value); void saveSettings({ dogName: e.target.value }) }}
-        onBlur={() => { setName(name.trim()); void saveSettings({ dogName: name.trim() }) }}
+      <TextField label="Name des Hundes" value={name.text} fullWidth autoComplete="off"
+        onFocus={name.onFocus}
+        onChange={(e) => { name.setText(e.target.value); void saveSettings({ dogName: e.target.value }) }}
+        onBlur={() => {
+          name.onBlur()
+          const trimmed = name.text.trim()
+          if (name.edited && trimmed !== name.text) { name.setText(trimmed); void saveSettings({ dogName: trimmed }) }
+        }}
         helperText="Erscheint in der Kopfzeile, im Bericht und im Apple-Kalender." />
-      <TextField label="Warnwert Atemfrequenz" value={warn} fullWidth autoComplete="off"
+      <TextField label="Warnwert Atemfrequenz" value={warn.text} fullWidth autoComplete="off" onFocus={warn.onFocus} onBlur={warn.onBlur}
         onChange={(e) => {
-          setWarn(e.target.value)
+          warn.setText(e.target.value)
           const next = parsePositiveInt(e.target.value)
           if (next.ok) void saveSettings({ warnValue: next.value })
         }}
@@ -41,7 +47,7 @@ function GeneralSettings({ settings }: { settings: AppSettings }) {
 }
 
 export function SettingsScreen() {
-  const { data, revision, saveSymptom, saveQuestion, remove } = useAppData()
+  const { data, revision, sync, saveSymptom, saveQuestion, remove } = useAppData()
   const { symptoms, questions, days, settings } = data
 
   return (
@@ -82,6 +88,7 @@ export function SettingsScreen() {
       <Divider />
       <IcsExport />
       <Divider />
+      {sync.available && <><SyncSettings /><Divider /></>}
       <DataSettings />
       <Divider />
       <ThemeToggle />

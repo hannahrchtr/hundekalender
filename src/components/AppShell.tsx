@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { Alert, Box, BottomNavigation, BottomNavigationAction, Paper, Snackbar, Typography } from '@mui/material'
+import { Alert, Box, BottomNavigation, BottomNavigationAction, Button, Paper, Snackbar, Stack, Typography } from '@mui/material'
 import { alpha } from '@mui/material/styles'
 import CalendarMonthRoundedIcon from '@mui/icons-material/CalendarMonthRounded'
 import MedicationRoundedIcon from '@mui/icons-material/MedicationRounded'
@@ -8,6 +8,8 @@ import MoreHorizIcon from '@mui/icons-material/MoreHoriz'
 import PetsRoundedIcon from '@mui/icons-material/PetsRounded'
 import ShowChartIcon from '@mui/icons-material/ShowChart'
 import { useAppData } from '../store/useAppData'
+import { SyncLogin } from './SyncLogin'
+import { SyncStatus } from './SyncStatus'
 
 const TABS = [
   { label: 'Kalender', value: '/', icon: <CalendarMonthRoundedIcon /> },
@@ -16,10 +18,41 @@ const TABS = [
   { label: 'Mehr', value: '/mehr', icon: <MoreHorizIcon /> },
 ]
 
+/** Die Daten dieses Handys wären ein alter Stand, deshalb erst anmelden. */
+function SignInAgain() {
+  const { sync } = useAppData()
+  return (
+    <Stack spacing={2}>
+      <Alert severity="warning">Die Anmeldung beim gemeinsamen Kalender ist abgelaufen. Bitte melde dich neu an.</Alert>
+      <SyncLogin />
+      <Button onClick={() => void sync.logout()}>Ohne gemeinsamen Kalender weiter</Button>
+    </Stack>
+  )
+}
+
+function Waiting() {
+  const { sync } = useAppData()
+  if (sync.phase !== 'active') return null
+  if (sync.status === 'failed') {
+    return (
+      <Alert severity="error" action={<Button color="inherit" size="small" onClick={sync.retry}>Erneut versuchen</Button>}>
+        {sync.message}
+      </Alert>
+    )
+  }
+  return (
+    <Alert severity="info">
+      {sync.status === 'offline'
+        ? 'Der gemeinsame Kalender wurde auf diesem Handy noch nicht geladen. Dafür ist einmal eine Internetverbindung nötig.'
+        : 'Der gemeinsame Kalender wird geladen …'}
+    </Alert>
+  )
+}
+
 export function AppShell() {
   const { pathname } = useLocation()
   const navigate = useNavigate()
-  const { data, loading, loadFailed, saveError, dismissSaveError } = useAppData()
+  const { data, loading, loadFailed, saveError, dismissSaveError, sync } = useAppData()
   const current = TABS.some((t) => t.value === pathname) ? pathname : '/'
 
   useEffect(() => { document.documentElement.scrollTop = 0 }, [pathname])
@@ -36,6 +69,7 @@ export function AppShell() {
           pb: 1,
           display: 'flex',
           alignItems: 'center',
+          flexWrap: 'wrap',
           gap: 1.1,
         }}
       >
@@ -58,10 +92,11 @@ export function AppShell() {
         <Typography
           variant="h5"
           component="span"
-          sx={{ fontWeight: 600, letterSpacing: '-0.02em', lineHeight: 1 }}
+          sx={{ fontWeight: 600, letterSpacing: '-0.02em', lineHeight: 1, flexGrow: 1 }}
         >
           {data.settings.dogName || 'Gesundheitskalender'}
         </Typography>
+        {sync.phase === 'active' && <SyncStatus sync={sync} compact />}
       </Box>
 
       <Box
@@ -82,17 +117,17 @@ export function AppShell() {
             Im privaten Modus kann der Browser nichts speichern.
           </Alert>
         ) : (
-          !loading && <Outlet />
+          sync.phase === 'login' ? <SignInAgain /> : loading ? <Waiting /> : <Outlet />
         )}
       </Box>
 
       <Snackbar
-        open={saveError}
+        open={saveError !== null}
         onClose={(_, reason) => reason !== 'clickaway' && dismissSaveError()}
         anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
       >
         <Alert severity="error" variant="filled" onClose={dismissSaveError} closeText="Schließen">
-          Speichern fehlgeschlagen. Die letzte Änderung ist nicht gesichert.
+          {saveError}
         </Alert>
       </Snackbar>
 

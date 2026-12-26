@@ -2,7 +2,9 @@ import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import type {
   AppData, AppSettings, Appointment, DayEntry, DayKey, DoseEvent, Medication, Question, Symptom,
 } from './types'
+import { blankDay, fillGaps, isEmptyDay, type DayChange } from './days'
 import { defaultQuestions, defaultSymptoms } from './defaults'
+import { nextDoseEvent, type DoseInput } from './doseLog'
 
 interface KalenderDB extends DBSchema {
   days: { key: DayKey; value: DayEntry }
@@ -49,6 +51,19 @@ const byOrder = (a: { order: number }, b: { order: number }) => a.order - b.orde
 const byDateTime = (a: Appointment, b: Appointment) =>
   `${a.date}${a.time ?? ''}`.localeCompare(`${b.date}${b.time ?? ''}`)
 
+/** Einheitliche Reihenfolge, egal ob die Daten vom Handy oder aus dem gemeinsamen Kalender kommen. */
+export function sortData(d: AppData): AppData {
+  return {
+    ...d,
+    days: [...d.days].sort((a, b) => a.date.localeCompare(b.date)),
+    symptoms: [...d.symptoms].sort(byOrder),
+    questions: [...d.questions].sort(byOrder),
+    medications: [...d.medications].sort((a, b) => a.name.localeCompare(b.name, 'de')),
+    doseEvents: [...d.doseEvents].sort((a, b) => a.recordedAt.localeCompare(b.recordedAt)),
+    appointments: [...d.appointments].sort(byDateTime),
+  }
+}
+
 export async function loadAll(): Promise<AppData> {
   const db = await getDB()
   const tx = db.transaction(ALL_STORES)
@@ -62,37 +77,24 @@ export async function loadAll(): Promise<AppData> {
     tx.objectStore('settings').get('dogName'),
     tx.objectStore('settings').get('warnValue'),
   ])
-  return {
-    days, // Schlüssel ist das Datum, also schon sortiert
-    symptoms: symptoms.sort(byOrder),
-    questions: questions.sort(byOrder),
-    medications: medications.sort((a, b) => a.name.localeCompare(b.name, 'de')),
-    doseEvents: doseEvents.sort((a, b) => a.recordedAt.localeCompare(b.recordedAt)),
-    appointments: appointments.sort(byDateTime),
+  return sortData({
+    days, symptoms, questions, medications, doseEvents, appointments,
     settings: {
       dogName: typeof dogName === 'string' ? dogName : '',
       warnValue: typeof warnValue === 'number' ? warnValue : null,
     },
-  }
+  })
 }
-
-const isEmptyDay = (d: DayEntry) =>
-  d.breathingRate === null && d.symptomIds.length === 0 && Object.keys(d.answers).length === 0 && d.note.trim() === ''
 
 /**
  * Liest und schreibt den Tag in einer Transaktion, damit schnell aufeinander
  * folgende Eingaben sich nicht gegenseitig überschreiben. Ein vollständig
  * geleerter Tag wird entfernt. Gibt den neuen Stand zurück.
  */
-export async function updateDay(
-  date: DayKey,
-  change: (d: DayEntry) => Partial<Omit<DayEntry, 'date' | 'updatedAt'>>,
-): Promise<DayEntry | null> {
+export async function updateDay(date: DayKey, change: DayChange): Promise<DayEntry | null> {
   const db = await getDB()
   const tx = db.transaction('days', 'readwrite')
-  const current: DayEntry = (await tx.store.get(date)) ?? {
-    date, breathingRate: null, symptomIds: [], answers: {}, note: '', updatedAt: '',
-  }
+  const current = (await tx.store.get(date)) ?? blankDay(date)
   const next: DayEntry = { ...current, ...change(current), date, updatedAt: new Date().toISOString() }
   const empty = isEmptyDay(next)
   if (empty) await tx.store.delete(date)
@@ -101,11 +103,18 @@ export async function updateDay(
   return empty ? null : next
 }
 
-type EditableStore = 'symptoms' | 'questions' | 'medications' | 'appointments'
+export type EditableStore = 'symptoms' | 'questions' | 'medications' | 'appointments'
 
-export async function putItem<S extends EditableStore>(store: S, value: KalenderDB[S]['value']): Promise<void> {
+export interface EditableItems {
+  symptoms: Symptom
+  questions: Question
+  medications: Medication
+  appointments: Appointment
+}
+
+export async function putItem<S extends EditableStore>(store: S, value: EditableItems[S]): Promise<void> {
   const db = await getDB()
-  await db.put(store, value)
+  await db.put(store, value as never)
 }
 
 export async function deleteItem(store: EditableStore, id: string): Promise<void> {
@@ -118,23 +127,17 @@ export async function deleteItem(store: EditableStore, id: string): Promise<void
  * Einträge werden weder geändert noch gelöscht. Ist der gewünschte Zustand
  * schon erreicht (z. B. Doppeltipp), passiert nichts.
  */
-export async function addDoseEvent(e: Omit<DoseEvent, 'id' | 'seq' | 'recordedAt'>): Promise<void> {
+export async function addDoseEvent(e: DoseInput): Promise<void> {
   const db = await getDB()
   const tx = db.transaction('doseEvents', 'readwrite')
   const previous = await tx.store.index('by-slot').getAll([e.medicationId, e.date, e.time])
-  const last = latestEvent(previous)
-  if ((last?.type ?? 'reverted') !== e.type) {
-    await tx.store.add({ ...e, id: newId(), seq: (last?.seq ?? 0) + 1, recordedAt: new Date().toISOString() })
-  }
+  const next = nextDoseEvent(previous, e, newId(), new Date())
+  if (next) await tx.store.add(next)
   await tx.done
 }
 
-export function latestEvent(events: DoseEvent[]): DoseEvent | undefined {
-  return events.reduce<DoseEvent | undefined>((best, e) => {
-    if (!best) return e
-    if (e.seq !== best.seq) return e.seq > best.seq ? e : best
-    return e.recordedAt >= best.recordedAt ? e : best
-  }, undefined)
+export async function saveSettings(s: Partial<AppSettings>): Promise<void> {
+  for (const [key, value] of Object.entries(s)) await setSetting(key, value)
 }
 
 /** Ersetzt alles in einer Transaktion: entweder vollständig oder gar nicht. */
@@ -172,16 +175,6 @@ export async function mergeAll(data: AppData): Promise<void> {
       warnValue: ((await settings.get('warnValue')) as number | null | undefined) ?? data.settings.warnValue,
     })
   })
-}
-
-function fillGaps(local: DayEntry, imported: DayEntry): DayEntry {
-  return {
-    ...local,
-    breathingRate: local.breathingRate ?? imported.breathingRate,
-    symptomIds: local.symptomIds.length > 0 ? local.symptomIds : imported.symptomIds,
-    answers: { ...imported.answers, ...local.answers },
-    note: local.note || imported.note,
-  }
 }
 
 async function openWriteTx() {

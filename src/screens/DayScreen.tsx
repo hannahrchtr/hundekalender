@@ -6,11 +6,15 @@ import {
 } from '@mui/material'
 import ChevronLeftRoundedIcon from '@mui/icons-material/ChevronLeftRounded'
 import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded'
+import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded'
 import { AppointmentDialog } from '../components/AppointmentDialog'
 import { ConfirmDialog } from '../components/ConfirmDialog'
+import { HistoryNotice } from '../components/HistoryNotice'
 import { WarnNotice } from '../components/WarnNotice'
 import { useAppData } from '../store/useAppData'
+import { useHistory } from '../store/useHistory'
 import { useNow } from '../store/useNow'
+import { useSyncedText } from '../store/useSyncedText'
 import { monthOf } from '../lib/calendar'
 import { addDays, formatDateTime, formatDayLong, isDayKey } from '../lib/dates'
 import { dosesForDay } from '../lib/medications'
@@ -38,6 +42,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 function DayView({ date }: { date: DayKey }) {
   const { data } = useAppData()
   const { today } = useNow()
+  const history = useHistory(date)
   const navigate = useNavigate()
   const entry = data.days.find((d) => d.date === date)
   const isFuture = date > today
@@ -61,6 +66,8 @@ function DayView({ date }: { date: DayKey }) {
         </Typography>
       </Box>
 
+      <HistoryNotice state={history} />
+      {history !== 'loading' && <>
       {!isFuture && (
         <>
           <Section title="Atemfrequenz"><BreathingField date={date} entry={entry} /></Section>
@@ -71,6 +78,7 @@ function DayView({ date }: { date: DayKey }) {
       <Section title="Medikamente"><Doses date={date} disabled={isFuture} /></Section>
       <Section title="Termine"><Appointments date={date} /></Section>
       {!isFuture && <Section title="Notiz"><NoteField date={date} entry={entry} /></Section>}
+      </>}
     </Stack>
   )
 }
@@ -82,14 +90,14 @@ interface FieldProps {
 
 function BreathingField({ date, entry }: FieldProps) {
   const { data, updateDay } = useAppData()
-  const [text, setText] = useState(entry?.breathingRate != null ? String(entry.breathingRate) : '')
+  const { text, setText, onFocus, onBlur } = useSyncedText(entry?.breathingRate != null ? String(entry.breathingRate) : '')
   const parsed = parsePositiveInt(text)
   const { warnValue } = data.settings
 
   return (
     <Stack spacing={1}>
       <TextField
-        label="Atemzüge pro Minute" value={text} fullWidth autoComplete="off"
+        label="Atemzüge pro Minute" value={text} fullWidth autoComplete="off" onFocus={onFocus} onBlur={onBlur}
         onChange={(e) => {
           setText(e.target.value)
           const next = parsePositiveInt(e.target.value)
@@ -183,8 +191,20 @@ function Doses({ date, disabled }: { date: DayKey; disabled: boolean }) {
                 {d.time} Uhr · {d.medicationName}, {d.dose}
               </Typography>
               <Typography component="span" variant="body2" color="text.secondary">
-                {d.recordedAt ? `Abgehakt am ${formatDateTime(d.recordedAt)}` : disabled ? 'Geplant' : 'Offen'}
+                {d.given
+                  ? d.records.map((r) => (
+                      <Box component="span" key={r.id} sx={{ display: 'block' }}>
+                        Abgehakt am {formatDateTime(r.recordedAt)}{r.recordedBy && ` von ${r.recordedBy}`}
+                      </Box>
+                    ))
+                  : disabled ? 'Geplant' : 'Offen'}
               </Typography>
+              {d.records.length > 1 && (
+                <Typography component="span" variant="body2" sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.5, color: 'error.main', fontWeight: 700 }}>
+                  <WarningAmberRoundedIcon fontSize="small" />
+                  Zweimal abgehakt. Bitte klärt, ob doppelt gegeben wurde. War es nur einmal, Haken entfernen und neu setzen.
+                </Typography>
+              )}
             </Box>
           }
         />
@@ -238,10 +258,10 @@ function Appointments({ date }: { date: DayKey }) {
 
 function NoteField({ date, entry }: FieldProps) {
   const { updateDay } = useAppData()
-  const [text, setText] = useState(entry?.note ?? '')
+  const { text, setText, onFocus, onBlur } = useSyncedText(entry?.note ?? '')
   return (
     <TextField
-      label="Notiz (optional)" value={text} multiline minRows={3} fullWidth
+      label="Notiz (optional)" value={text} multiline minRows={3} fullWidth onFocus={onFocus} onBlur={onBlur}
       onChange={(e) => {
         const note = e.target.value
         setText(note)

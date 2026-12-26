@@ -53,6 +53,8 @@ export interface DoseEvent {
   type: 'given' | 'reverted'
   seq: number // laufende Nummer innerhalb derselben Gabe
   recordedAt: string // ISO
+  recordedBy?: string // Name des Handys bzw. der Person, nur beim gemeinsamen Kalender
+  cancels?: string[] // nur bei 'reverted': Ids der zurückgenommenen Einträge
 }
 
 export interface Appointment {

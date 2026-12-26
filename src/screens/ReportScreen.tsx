@@ -1,13 +1,15 @@
 import { useMemo, useState } from 'react'
-import { Link as RouterLink } from 'react-router-dom'
+import { Link as RouterLink, Navigate } from 'react-router-dom'
 import { Alert, Box, Button, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@mui/material'
 import PrintIcon from '@mui/icons-material/Print'
 import { useAppData } from '../store/useAppData'
+import { useHistory } from '../store/useHistory'
 import { useNow } from '../store/useNow'
 import { countDoses, countSymptom, inRange, rangeFor, reachesWarnValue, summarizeBreathing } from '../lib/stats'
 import { daysInRange, formatDay } from '../lib/dates'
 import { planSegments } from '../lib/medications'
 import { AnswerSummary, relevantQuestions } from '../components/AnswerSummary'
+import { HistoryNotice } from '../components/HistoryNotice'
 import { RangePicker } from '../components/RangePicker'
 import { SummaryStats } from '../components/SummaryStats'
 import { TrendChart } from '../components/TrendChart'
@@ -24,9 +26,11 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 
 export function ReportScreen() {
-  const { data, doseIndex, loading, loadFailed } = useAppData()
+  const { data, doseIndex, loading, loadFailed, sync } = useAppData()
   const { today, time } = useNow()
   const [days, setDays] = useState<number | null>(30)
+
+  const history = useHistory(days === null ? null : rangeFor(days, today, data).from)
 
   const report = useMemo(() => {
     const range = rangeFor(days, today, data)
@@ -52,6 +56,7 @@ export function ReportScreen() {
   }, [data, doseIndex, days, today, time])
 
   if (loadFailed) return <Alert severity="error" sx={{ m: 2 }}>Deine Daten konnten nicht geladen werden. Lade die Seite neu.</Alert>
+  if (sync.phase === 'login') return <Navigate to="/" replace />
   if (loading) return null
 
   const { range, entries, summary, questions, symptoms, medications, appointments } = report
@@ -63,10 +68,12 @@ export function ReportScreen() {
       <Stack spacing={2} className="no-print" sx={{ mb: 3 }}>
         <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
           <Button component={RouterLink} to="/mehr">Zurück</Button>
-          <Button variant="contained" startIcon={<PrintIcon />} onClick={() => window.print()}>Drucken / PDF</Button>
+          <Button variant="contained" startIcon={<PrintIcon />} disabled={history === 'loading'} onClick={() => window.print()}>Drucken / PDF</Button>
         </Stack>
         <RangePicker value={days} onChange={setDays} />
       </Stack>
+      {/* Auch im Ausdruck sichtbar, damit niemand einen lückenhaften Bericht für vollständig hält. */}
+      <Box sx={{ mb: history === 'complete' ? 0 : 2 }}><HistoryNotice state={history} /></Box>
 
       <Typography variant="h4" component="h1" gutterBottom>Tierarztbericht{dogName && ` für ${dogName}`}</Typography>
       <Typography color="text.secondary" gutterBottom>
@@ -117,7 +124,7 @@ export function ReportScreen() {
                         </div>
                       ))}
                     </TableCell>
-                    <TableCell align="right">{counts.given}</TableCell>
+                    <TableCell align="right">{counts.given}{counts.double > 0 && ` (davon ${counts.double} zweimal)`}</TableCell>
                     <TableCell align="right">{counts.open}</TableCell>
                   </TableRow>
                 ))}

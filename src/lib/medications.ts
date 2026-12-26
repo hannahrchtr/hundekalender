@@ -1,6 +1,6 @@
 import type { DayKey, DoseEvent, Medication, MedicationPlan } from './types'
 import { addDays, maxKey, minKey } from './dates'
-import { latestEvent } from './db'
+import { activeDoses } from './doseLog'
 
 export interface PlanSegment {
   from: DayKey
@@ -39,24 +39,27 @@ export interface Dose {
   date: DayKey
   time: string
   given: boolean
-  recordedAt: string | null
+  /** Alle gültigen Abhak-Einträge. Mehr als einer heißt: zweimal abgehakt. */
+  records: DoseEvent[]
 }
 
 const slotKey = (medicationId: string, date: DayKey, time: string) => `${medicationId}|${date}|${time}`
 
-export type DoseIndex = Map<DayKey, DoseEvent[]>
+/** Gültige Abhak-Einträge je Gabe, nach Tag gruppiert. */
+export type DoseIndex = Map<DayKey, DoseEvent[][]>
 
-/** Letzter Stand je Gabe, nach Tag gruppiert. */
 export function indexDoseEvents(events: DoseEvent[]): DoseIndex {
   const slots = new Map<string, DoseEvent[]>()
   for (const e of events) {
     const key = slotKey(e.medicationId, e.date, e.time)
-    slots.set(key, [...(slots.get(key) ?? []), e])
+    const list = slots.get(key)
+    if (list) list.push(e)
+    else slots.set(key, [e])
   }
   const index: DoseIndex = new Map()
   for (const list of slots.values()) {
-    const last = latestEvent(list)!
-    index.set(last.date, [...(index.get(last.date) ?? []), last])
+    const active = activeDoses(list)
+    if (active.length > 0) index.set(active[0].date, [...(index.get(active[0].date) ?? []), active])
   }
   return index
 }
@@ -66,32 +69,28 @@ export function indexDoseEvents(events: DoseEvent[]): DoseIndex {
  * Planänderung nicht mehr im Plan stehen. Abgehakte zeigen die Dosis von damals.
  */
 export function dosesForDay(meds: Medication[], index: DoseIndex, date: DayKey): Dose[] {
-  const recorded = new Map((index.get(date) ?? []).map((e) => [slotKey(e.medicationId, date, e.time), e]))
+  const recorded = new Map((index.get(date) ?? []).map((r) => [slotKey(r[0].medicationId, date, r[0].time), r]))
   const out: Dose[] = []
+  const fromRecords = (records: DoseEvent[]): Dose => ({
+    medicationId: records[0].medicationId,
+    medicationName: records[0].medicationName,
+    dose: records[0].dose,
+    date,
+    time: records[0].time,
+    given: true,
+    records,
+  })
   for (const med of meds) {
     const seg = planSegments(med).find((s) => s.from <= date && (s.to === null || date <= s.to))
     for (const time of seg?.times ?? []) {
       const key = slotKey(med.id, date, time)
-      const event = recorded.get(key)
+      const records = recorded.get(key)
       recorded.delete(key)
-      const given = event?.type === 'given'
-      out.push({
-        medicationId: med.id,
-        medicationName: given ? event.medicationName : med.name,
-        dose: given ? event.dose : seg!.dose,
-        date,
-        time,
-        given,
-        recordedAt: given ? event.recordedAt : null,
-      })
+      out.push(records
+        ? fromRecords(records)
+        : { medicationId: med.id, medicationName: med.name, dose: seg!.dose, date, time, given: false, records: [] })
     }
   }
-  for (const e of recorded.values()) {
-    if (e.type !== 'given') continue
-    out.push({
-      medicationId: e.medicationId, medicationName: e.medicationName, dose: e.dose,
-      date, time: e.time, given: true, recordedAt: e.recordedAt,
-    })
-  }
+  for (const records of recorded.values()) out.push(fromRecords(records))
   return out.sort((a, b) => a.time.localeCompare(b.time) || a.medicationName.localeCompare(b.medicationName, 'de'))
 }

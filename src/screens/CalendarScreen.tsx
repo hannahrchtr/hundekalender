@@ -9,7 +9,9 @@ import MedicationRoundedIcon from '@mui/icons-material/MedicationRounded'
 import SickRoundedIcon from '@mui/icons-material/SickRounded'
 import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded'
 import { useAppData } from '../store/useAppData'
+import { useHistory } from '../store/useHistory'
 import { useNow } from '../store/useNow'
+import { HistoryNotice } from '../components/HistoryNotice'
 import { WEEKDAYS, addMonths, formatMonth, isMonthKey, monthGrid, monthOf } from '../lib/calendar'
 import { formatDayLong } from '../lib/dates'
 import { COUGH_QUESTION_ID } from '../lib/defaults'
@@ -79,6 +81,7 @@ export function CalendarScreen() {
   const [params, setParams] = useSearchParams()
   const requested = params.get('monat')
   const month = isMonthKey(requested) ? requested : monthOf(today)
+  const history = useHistory(`${month}-01`)
   const show = (m: string) => setParams(m === monthOf(today) ? {} : { monat: m }, { replace: true })
 
   const cells = useMemo(() => {
@@ -108,6 +111,8 @@ export function CalendarScreen() {
         <Typography variant="h5" component="h1" aria-live="polite">{formatMonth(month)}</Typography>
         <IconButton aria-label="Nächster Monat" onClick={() => show(addMonths(month, 1))}><ChevronRightRoundedIcon /></IconButton>
       </Stack>
+
+      <HistoryNotice state={history} />
 
       <Card sx={{ p: 0.75 }}>
         <Box component="table" sx={{ width: '100%', tableLayout: 'fixed', borderCollapse: 'separate', borderSpacing: 2 }}>

@@ -1,0 +1,34 @@
+rules_version = '2';
+
+// Zugriff haben nur Konten, deren UID in der Sammlung "mitglieder" steht.
+// Diese Sammlung lässt sich nur in der Firebase-Konsole ändern, nicht aus der App.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function istMitglied() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/mitglieder/$(request.auth.uid));
+    }
+
+    match /mitglieder/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+    }
+
+    match /kalender/haupt {
+      // Protokoll der Gaben: nur anhängen. Die identische Wiederholung ist erlaubt,
+      // falls ein Handy nach einem Verbindungsabbruch dieselbe Gabe erneut sendet.
+      match /doseEvents/{id} {
+        allow read, create: if istMitglied();
+        allow update: if istMitglied() && request.resource.data == resource.data;
+      }
+      match /days/{datum} {
+        allow read, create, update: if istMitglied();
+      }
+      match /settings/{id} {
+        allow read, create, update: if istMitglied();
+      }
+      match /{liste}/{id} {
+        allow read, write: if istMitglied() && liste in ['symptoms', 'questions', 'medications', 'appointments'];
+      }
+    }
+  }
+}

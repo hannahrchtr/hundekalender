@@ -58,7 +58,7 @@ describe('countDoses', () => {
   it('trennt gegeben und offen und lässt spätere Gaben von heute weg', () => {
     const index = indexDoseEvents([doseEvent({ date: '2026-06-09' })])
     const counts = countDoses(med(), index, { from: '2026-06-09', to: '2026-06-10' }, '2026-06-10', '12:00')
-    expect(counts).toEqual({ given: 1, open: 2 }) // gestern 20:00 und heute 08:00
+    expect(counts).toEqual({ given: 1, open: 2, double: 0 }) // gestern 20:00 und heute 08:00
   })
 })
 

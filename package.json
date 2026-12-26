@@ -1,13 +1,14 @@
 {
   "name": "gesundheitskalender",
   "version": "1.0.0",
-  "description": "Gesundheitskalender für Hunde: Atemfrequenz, Symptome, Medikamente und Termine. Alle Daten bleiben auf dem Gerät.",
+  "description": "Gesundheitskalender für Hunde: Atemfrequenz, Symptome, Medikamente und Termine. Auf Wunsch mit gemeinsamem Kalender für mehrere Handys.",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "test:sync": "npx -y firebase-tools@16.0.1 emulators:exec --project demo-hundekalender --only firestore \"vitest run --config vitest.sync.config.ts\""
   },
   "keywords": [],
   "author": "",
@@ -18,6 +19,7 @@
     "@mui/icons-material": "^9.1.1",
     "@mui/material": "^9.1.1",
     "@mui/x-charts": "^9.5.0",
+    "firebase": "^13.5.1",
     "idb": "^8.0.3",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",

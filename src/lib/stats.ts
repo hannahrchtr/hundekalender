@@ -66,14 +66,16 @@ export function countSymptom(symptomId: string, days: DayEntry[]): number {
 export interface DoseCounts {
   given: number
   open: number
+  double: number // zweimal abgehakt
 }
 
 /** Gaben im Zeitraum. Heute zählen als offen nur Gaben, deren Uhrzeit schon erreicht ist. */
 export function countDoses(med: Medication, index: DoseIndex, range: Range, today: DayKey, time: string): DoseCounts {
-  const counts: DoseCounts = { given: 0, open: 0 }
+  const counts: DoseCounts = { given: 0, open: 0, double: 0 }
   for (const date of daysInRange(range.from, minKey(range.to, today))) {
     for (const dose of dosesForDay([med], index, date)) {
       if (dose.medicationId !== med.id) continue
+      if (dose.records.length > 1) counts.double += 1
       if (dose.given) counts.given += 1
       else if (date < today || dose.time <= time) counts.open += 1
     }

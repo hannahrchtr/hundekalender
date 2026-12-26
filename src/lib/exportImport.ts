@@ -25,6 +25,7 @@ const count: Check = (v) => Number.isSafeInteger(v) && (v as number) >= 0
 const positive: Check = (v) => Number.isSafeInteger(v) && (v as number) > 0
 const stamp: Check = (v) => typeof v === 'string' && !Number.isNaN(Date.parse(v))
 const orNull = (check: Check): Check => (v) => v === null || check(v)
+const optional = (check: Check): Check => (v) => v === undefined || check(v)
 const listOf = (check: Check): Check => (v) => Array.isArray(v) && v.every(check)
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -63,6 +64,7 @@ const CHECKS: Record<Exclude<keyof AppData, 'settings'>, { label: string; key: s
     check: shape({
       id: filled, medicationId: filled, medicationName: str, dose: str, date: isDayKey, time: isTime,
       type: (v) => v === 'given' || v === 'reverted', seq: count, recordedAt: stamp,
+      recordedBy: optional(str), cancels: optional((v) => listOf(str)(v)),
     }),
   },
   appointments: {
