@@ -1,66 +1,87 @@
-import type { Category, Reading } from './types'
-import { classify } from './categories'
+import type { AppData, DayEntry, DayKey, Medication } from './types'
+import { addDays, daysInRange, minKey } from './dates'
+import { dosesForDay, type DoseIndex } from './medications'
 
-export interface Summary {
+export interface BreathingSummary {
   count: number
-  avgSystolic: number
-  avgDiastolic: number
-  avgPulse: number
-  maxSystolic: number
-  minSystolic: number
-  categoryCounts: Record<Category, number>
+  avg: number // auf eine Nachkommastelle gerundet
+  min: number
+  max: number
 }
 
-const ZERO_COUNTS = (): Record<Category, number> => ({
-  normal: 0,
-  elevated: 0,
-  stage1: 0,
-  stage2: 0,
-  crisis: 0,
-})
+export function summarizeBreathing(days: DayEntry[]): BreathingSummary | null {
+  const values = days.flatMap((d) => (d.breathingRate === null ? [] : [d.breathingRate]))
+  if (values.length === 0) return null
+  const sum = values.reduce((a, b) => a + b, 0)
+  return {
+    count: values.length,
+    avg: Math.round((sum / values.length) * 10) / 10,
+    min: Math.min(...values),
+    max: Math.max(...values),
+  }
+}
 
-const round = (n: number) => Math.round(n)
+export interface Range {
+  from: DayKey
+  to: DayKey
+}
 
-export function summarize(readings: Reading[]): Summary {
-  if (readings.length === 0) {
-    return {
-      count: 0,
-      avgSystolic: 0,
-      avgDiastolic: 0,
-      avgPulse: 0,
-      maxSystolic: 0,
-      minSystolic: 0,
-      categoryCounts: ZERO_COUNTS(),
+/** Die letzten `days` Kalendertage einschließlich heute; null = ab dem ersten Eintrag. */
+export function rangeFor(days: number | null, today: DayKey, data: AppData): Range {
+  if (days !== null) return { from: addDays(today, 1 - days), to: today }
+  const candidates = [
+    today,
+    ...data.days.map((d) => d.date),
+    ...data.doseEvents.map((e) => e.date),
+    ...data.medications.map((m) => m.start),
+  ]
+  return { from: candidates.reduce(minKey), to: today }
+}
+
+export function inRange<T extends { date: DayKey }>(items: T[], range: Range): T[] {
+  return items.filter((i) => i.date >= range.from && i.date <= range.to)
+}
+
+export interface AnswerCounts {
+  yes: number
+  no: number
+  unanswered: number
+}
+
+/**
+ * Zählt über alle Kalendertage des Zeitraums. Tage ohne Antwort, auch solche
+ * ganz ohne Eintrag, landen in `unanswered` und nie bei `no`.
+ */
+export function countAnswers(questionId: string, days: DayEntry[], range: Range): AnswerCounts {
+  const answers = inRange(days, range).map((d) => d.answers[questionId])
+  const yes = answers.filter((a) => a === 'yes').length
+  const no = answers.filter((a) => a === 'no').length
+  return { yes, no, unanswered: daysInRange(range.from, range.to).length - yes - no }
+}
+
+export function countSymptom(symptomId: string, days: DayEntry[]): number {
+  return days.filter((d) => d.symptomIds.includes(symptomId)).length
+}
+
+export interface DoseCounts {
+  given: number
+  open: number
+}
+
+/** Gaben im Zeitraum. Heute zählen als offen nur Gaben, deren Uhrzeit schon erreicht ist. */
+export function countDoses(med: Medication, index: DoseIndex, range: Range, today: DayKey, time: string): DoseCounts {
+  const counts: DoseCounts = { given: 0, open: 0 }
+  for (const date of daysInRange(range.from, minKey(range.to, today))) {
+    for (const dose of dosesForDay([med], index, date)) {
+      if (dose.medicationId !== med.id) continue
+      if (dose.given) counts.given += 1
+      else if (date < today || dose.time <= time) counts.open += 1
     }
   }
-  const counts = ZERO_COUNTS()
-  let sumS = 0
-  let sumD = 0
-  let sumP = 0
-  let maxS = -Infinity
-  let minS = Infinity
-  for (const r of readings) {
-    sumS += r.systolic
-    sumD += r.diastolic
-    sumP += r.pulse
-    maxS = Math.max(maxS, r.systolic)
-    minS = Math.min(minS, r.systolic)
-    counts[classify(r.systolic, r.diastolic).key] += 1
-  }
-  const n = readings.length
-  return {
-    count: n,
-    avgSystolic: round(sumS / n),
-    avgDiastolic: round(sumD / n),
-    avgPulse: round(sumP / n),
-    maxSystolic: maxS,
-    minSystolic: minS,
-    categoryCounts: counts,
-  }
+  return counts
 }
 
-export function filterByDays(readings: Reading[], days: number | null, now: Date): Reading[] {
-  if (days === null) return readings
-  const cutoff = now.getTime() - days * 24 * 60 * 60 * 1000
-  return readings.filter((r) => new Date(r.takenAt).getTime() >= cutoff)
+/** Ohne eigenen Warnwert gibt es nie eine Warnung. */
+export function reachesWarnValue(rate: number | null, warnValue: number | null): boolean {
+  return rate !== null && warnValue !== null && rate >= warnValue
 }

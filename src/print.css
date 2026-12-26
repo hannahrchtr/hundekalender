@@ -1,5 +1,15 @@
 @media print {
   nav, .no-print, .MuiBottomNavigation-root { display: none !important; }
   main { max-width: none !important; padding: 0 !important; }
-  body { background: #fff; }
+  html { color-scheme: light !important; background: #fff !important; }
+  body { background: #fff !important; }
+  /* Auch im dunklen Design schwarz auf weiß drucken. */
+  main * { color: #000 !important; }
+  main svg text { fill: #000 !important; }
+  main svg line, main svg .MuiChartsAxis-line, main svg .MuiChartsReferenceLine-line { stroke: #444 !important; }
+  main svg .MuiMarkElement-root, main svg .MuiLineChart-mark { fill: #fff !important; }
+  .MuiTableContainer-root { overflow: visible !important; }
+  main .MuiCard-root { background: #fff !important; box-shadow: none !important; }
+  tr, .MuiCard-root { break-inside: avoid; }
+  h2 { break-after: avoid; }
 }

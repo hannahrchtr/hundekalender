@@ -1,21 +1,16 @@
 import { describe, it, expect } from 'vitest'
-import { render, screen } from '@testing-library/react'
-import { MemoryRouter, Routes, Route } from 'react-router-dom'
-import { AppShell } from './AppShell'
+import 'fake-indexeddb/auto'
+import { screen } from '@testing-library/react'
+import { renderScreen } from '../testUtils'
 
 describe('AppShell', () => {
-  it('renders navigation with all destinations', () => {
-    render(
-      <MemoryRouter initialEntries={['/']}>
-        <Routes>
-          <Route element={<AppShell />}>
-            <Route path="/" element={<div>Log screen</div>} />
-          </Route>
-        </Routes>
-      </MemoryRouter>,
-    )
-    expect(screen.getByRole('navigation')).toBeInTheDocument()
-    expect(screen.getByText('Log screen')).toBeInTheDocument()
+  it('zeigt die Navigation mit allen Zielen', async () => {
+    renderScreen(<div>Inhalt</div>)
+    expect(await screen.findByText('Inhalt')).toBeInTheDocument()
     expect(screen.getByRole('main')).toBeInTheDocument()
+    expect(screen.getByRole('navigation')).toBeInTheDocument()
+    for (const name of ['Kalender', 'Medikamente', 'Verlauf', 'Mehr']) {
+      expect(screen.getByRole('button', { name })).toBeInTheDocument()
+    }
   })
 })

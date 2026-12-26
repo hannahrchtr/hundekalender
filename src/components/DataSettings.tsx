@@ -1,90 +1,93 @@
-import { useState, useRef } from 'react'
+import { useRef, useState } from 'react'
 import {
-  Button, Stack, Typography, Alert, Dialog, DialogTitle, DialogContent, DialogContentText, DialogActions,
+  Alert, Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, Stack, Typography,
 } from '@mui/material'
-import { useReadings } from '../store/useReadings'
-import { serialize, parseBackup } from '../lib/exportImport'
+import { useAppData } from '../store/useAppData'
+import { emptyData } from '../lib/defaults'
+import { parseBackup, serialize } from '../lib/exportImport'
 import { downloadText } from '../lib/download'
-import type { Reading } from '../lib/types'
+import { toKey } from '../lib/dates'
+import type { AppData } from '../lib/types'
+import { ConfirmDialog } from './ConfirmDialog'
 
 export function DataSettings() {
-  const { readings, replace, add } = useReadings()
+  const { data, replace, merge } = useAppData()
   const fileInput = useRef<HTMLInputElement>(null)
   const [error, setError] = useState<string | null>(null)
-  const [pendingImport, setPendingImport] = useState<Reading[] | null>(null)
+  const [done, setDone] = useState<string | null>(null)
+  const [pending, setPending] = useState<AppData | null>(null)
   const [confirmClear, setConfirmClear] = useState(false)
 
   const handleExport = () => {
-    const date = new Date().toISOString().slice(0, 10)
-    downloadText(`bplog-backup-${date}.json`, serialize(readings, new Date().toISOString()))
+    const now = new Date()
+    downloadText(`gesundheitskalender-backup-${toKey(now)}.json`, serialize(data, now.toISOString()))
   }
 
   const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     setError(null)
-    const file = e.target.files?.[0]
+    setDone(null)
+    const input = e.target
+    const file = input.files?.[0]
     if (!file) return
     try {
-      const text = await file.text()
-      setPendingImport(parseBackup(text))
+      setPending(parseBackup(await file.text()))
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not read this file.')
+      setError(err instanceof Error ? err.message : 'Diese Datei konnte nicht gelesen werden.')
     } finally {
-      e.target.value = ''
+      input.value = ''
     }
   }
 
-  const applyReplace = async () => {
-    if (pendingImport) await replace(pendingImport)
-    setPendingImport(null)
-  }
-
-  const applyMerge = async () => {
-    if (pendingImport) {
-      const existing = new Set(readings.map((r) => r.id))
-      for (const r of pendingImport) if (!existing.has(r.id)) await add(r)
-    }
-    setPendingImport(null)
+  const apply = async (action: (d: AppData) => Promise<boolean>, message: string) => {
+    if (!pending) return
+    const ok = await action(pending)
+    setPending(null)
+    if (ok) setDone(message)
   }
 
   return (
-    <Stack spacing={2}>
-      <Typography variant="subtitle1">Your data</Typography>
+    <Stack component="section" aria-label="Backup" spacing={1.5}>
+      <Typography variant="subtitle1" component="h2">Backup</Typography>
+      <Typography variant="body2" color="text.secondary">
+        Alle Daten liegen nur in diesem Browser. Sichere sie regelmäßig als Datei, auch um auf ein anderes Gerät umzuziehen.
+      </Typography>
       {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
-      <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
-        <Button variant="outlined" onClick={handleExport} disabled={readings.length === 0}>Export</Button>
-        <Button variant="outlined" onClick={() => fileInput.current?.click()}>Import</Button>
-        <Button color="error" variant="outlined" onClick={() => setConfirmClear(true)} disabled={readings.length === 0}>
-          Clear all data
-        </Button>
-        <input ref={fileInput} type="file" accept="application/json" hidden onChange={handleFile} aria-label="Import backup file" />
+      {done && <Alert severity="success" onClose={() => setDone(null)}>{done}</Alert>}
+      <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1 }}>
+        <Button variant="outlined" onClick={handleExport}>Backup speichern</Button>
+        <Button variant="outlined" onClick={() => fileInput.current?.click()}>Backup laden</Button>
+        <Button color="error" variant="outlined" onClick={() => setConfirmClear(true)}>Alle Daten löschen</Button>
+        <input ref={fileInput} type="file" accept="application/json,.json" hidden onChange={handleFile} aria-label="Backup-Datei auswählen" />
       </Stack>
 
-      <Dialog open={pendingImport !== null} onClose={() => setPendingImport(null)}>
-        <DialogTitle>Import {pendingImport?.length ?? 0} readings</DialogTitle>
+      <Dialog open={pending !== null} onClose={() => setPending(null)}>
+        <DialogTitle>Backup laden</DialogTitle>
         <DialogContent>
-          <DialogContentText>
-            Replace overwrites everything currently stored. Merge adds new readings and keeps your existing ones.
+          {pending && (
+            <DialogContentText>
+              Die Datei enthält {pending.days.length} Tageseinträge, {pending.medications.length} Medikamente,{' '}
+              {pending.doseEvents.length} Einträge im Gaben-Protokoll und {pending.appointments.length} Termine.
+            </DialogContentText>
+          )}
+          <DialogContentText sx={{ mt: 1 }}>
+            „Zusammenführen“ ergänzt nur, was hier fehlt. „Ersetzen“ löscht vorher alles, was hier gespeichert ist.
           </DialogContentText>
         </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setPendingImport(null)}>Cancel</Button>
-          <Button onClick={applyMerge}>Merge</Button>
-          <Button color="error" variant="contained" onClick={applyReplace}>Replace</Button>
+        <DialogActions sx={{ flexWrap: 'wrap', gap: 0.5 }}>
+          <Button onClick={() => setPending(null)}>Abbrechen</Button>
+          <Button color="error" onClick={() => apply(replace, 'Alle Daten wurden durch das Backup ersetzt.')}>Ersetzen</Button>
+          <Button variant="contained" onClick={() => apply(merge, 'Fehlende Daten wurden ergänzt.')}>Zusammenführen</Button>
         </DialogActions>
       </Dialog>
 
-      <Dialog open={confirmClear} onClose={() => setConfirmClear(false)}>
-        <DialogTitle>Delete all readings?</DialogTitle>
-        <DialogContent>
-          <DialogContentText>This cannot be undone. Export a backup first if you want to keep your data.</DialogContentText>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setConfirmClear(false)}>Cancel</Button>
-          <Button color="error" variant="contained" onClick={async () => { await replace([]); setConfirmClear(false) }}>
-            Delete everything
-          </Button>
-        </DialogActions>
-      </Dialog>
+      <ConfirmDialog
+        open={confirmClear}
+        title="Alle Daten löschen?"
+        text="Tageseinträge, Medikamente, Gaben-Protokoll, Termine und Einstellungen werden entfernt. Das lässt sich nicht rückgängig machen. Speichere vorher ein Backup."
+        confirmLabel="Alles löschen"
+        onClose={() => setConfirmClear(false)}
+        onConfirm={async () => { setConfirmClear(false); if (await replace(emptyData())) setDone('Alle Daten wurden gelöscht.') }}
+      />
     </Stack>
   )
 }

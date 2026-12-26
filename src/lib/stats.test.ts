@@ -1,58 +1,75 @@
 import { describe, it, expect } from 'vitest'
-import { summarize, filterByDays } from './stats'
-import type { Reading } from './types'
+import { countAnswers, countDoses, countSymptom, inRange, rangeFor, reachesWarnValue, summarizeBreathing } from './stats'
+import { indexDoseEvents } from './medications'
+import { appData, day, doseEvent, med } from '../testData'
 
-function make(partial: Partial<Reading>): Reading {
-  return {
-    id: Math.random().toString(),
-    takenAt: '2026-06-17T08:00:00.000Z',
-    period: 'morning',
-    systolic: 120,
-    diastolic: 80,
-    pulse: 70,
-    tags: [],
-    note: '',
-    createdAt: '2026-06-17T08:00:00.000Z',
-    ...partial,
-  }
-}
-
-describe('summarize', () => {
-  it('returns zeros for empty input', () => {
-    const s = summarize([])
-    expect(s.count).toBe(0)
-    expect(s.avgSystolic).toBe(0)
-    expect(s.categoryCounts.normal).toBe(0)
-    expect(s.categoryCounts.elevated).toBe(0)
-    expect(s.categoryCounts.stage1).toBe(0)
-    expect(s.categoryCounts.stage2).toBe(0)
-    expect(s.categoryCounts.crisis).toBe(0)
+describe('summarizeBreathing', () => {
+  it('liefert null ohne Messwerte', () => {
+    expect(summarizeBreathing([])).toBeNull()
+    expect(summarizeBreathing([day('2026-06-01', { note: 'nur Notiz' })])).toBeNull()
   })
-  it('computes averages rounded to nearest integer', () => {
-    const s = summarize([make({ systolic: 121 }), make({ systolic: 124 })])
-    expect(s.avgSystolic).toBe(123) // (121+124)/2 = 122.5 -> 123
-  })
-  it('tracks min and max systolic', () => {
-    const s = summarize([make({ systolic: 110 }), make({ systolic: 150 })])
-    expect(s.minSystolic).toBe(110)
-    expect(s.maxSystolic).toBe(150)
-  })
-  it('counts categories', () => {
-    const s = summarize([make({ systolic: 118, diastolic: 76 }), make({ systolic: 145, diastolic: 95 })])
-    expect(s.categoryCounts.normal).toBe(1)
-    expect(s.categoryCounts.stage2).toBe(1)
+  it('rechnet nur mit Tagen, an denen gemessen wurde', () => {
+    const s = summarizeBreathing([
+      day('2026-06-01', { breathingRate: 20 }),
+      day('2026-06-02'),
+      day('2026-06-03', { breathingRate: 25 }),
+    ])
+    expect(s).toEqual({ count: 2, avg: 22.5, min: 20, max: 25 })
   })
 })
 
-describe('filterByDays', () => {
-  const now = new Date('2026-06-17T12:00:00.000Z')
-  it('returns all when days is null', () => {
-    const all = [make({ takenAt: '2020-01-01T00:00:00.000Z' })]
-    expect(filterByDays(all, null, now)).toHaveLength(1)
+describe('countAnswers', () => {
+  const range = { from: '2026-06-01', to: '2026-06-10' }
+  it('zählt "nicht beantwortet" nie als Nein', () => {
+    const days = [
+      day('2026-06-01', { answers: { husten: 'yes' } }),
+      day('2026-06-02', { answers: { husten: 'no' } }),
+      day('2026-06-03', { note: 'Frage offen gelassen' }),
+      day('2026-06-04', { answers: { andere: 'no' } }),
+    ]
+    expect(countAnswers('husten', days, range)).toEqual({ yes: 1, no: 1, unanswered: 8 })
   })
-  it('keeps readings within the window and drops older ones', () => {
-    const recent = make({ takenAt: '2026-06-15T08:00:00.000Z' })
-    const old = make({ takenAt: '2026-01-01T08:00:00.000Z' })
-    expect(filterByDays([recent, old], 7, now)).toEqual([recent])
+  it('zählt ohne jeden Eintrag alles als nicht beantwortet', () => {
+    expect(countAnswers('husten', [], range)).toEqual({ yes: 0, no: 0, unanswered: 10 })
+  })
+})
+
+describe('Zeitraum', () => {
+  it('umfasst heute und die Tage davor', () => {
+    const range = rangeFor(7, '2026-06-17', appData())
+    expect(range).toEqual({ from: '2026-06-11', to: '2026-06-17' })
+    const days = [day('2026-06-10'), day('2026-06-11'), day('2026-06-17'), day('2026-06-18')]
+    expect(inRange(days, range).map((d) => d.date)).toEqual(['2026-06-11', '2026-06-17'])
+  })
+  it('beginnt bei "Alle" mit dem ersten Eintrag', () => {
+    const data = appData({ days: [day('2026-05-02')], medications: [med({ start: '2026-04-20' })] })
+    expect(rangeFor(null, '2026-06-17', data).from).toBe('2026-04-20')
+    expect(rangeFor(null, '2026-06-17', appData()).from).toBe('2026-06-17')
+  })
+})
+
+describe('countSymptom', () => {
+  it('zählt Tage mit dem Symptom', () => {
+    expect(countSymptom('a', [day('2026-06-01', { symptomIds: ['a', 'b'] }), day('2026-06-02', { symptomIds: ['b'] })])).toBe(1)
+  })
+})
+
+describe('countDoses', () => {
+  it('trennt gegeben und offen und lässt spätere Gaben von heute weg', () => {
+    const index = indexDoseEvents([doseEvent({ date: '2026-06-09' })])
+    const counts = countDoses(med(), index, { from: '2026-06-09', to: '2026-06-10' }, '2026-06-10', '12:00')
+    expect(counts).toEqual({ given: 1, open: 2 }) // gestern 20:00 und heute 08:00
+  })
+})
+
+describe('reachesWarnValue', () => {
+  it('warnt ohne eigenen Warnwert nie', () => {
+    expect(reachesWarnValue(1, null)).toBe(false)
+    expect(reachesWarnValue(999, null)).toBe(false)
+  })
+  it('warnt ab dem eigenen Wert', () => {
+    expect(reachesWarnValue(29, 30)).toBe(false)
+    expect(reachesWarnValue(30, 30)).toBe(true)
+    expect(reachesWarnValue(null, 30)).toBe(false)
   })
 })

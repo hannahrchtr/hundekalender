@@ -1,32 +1,35 @@
 import { RouterProvider, createHashRouter } from 'react-router-dom'
 import { ThemeModeProvider } from './theme/ThemeModeProvider'
-import { ReadingsProvider } from './store/ReadingsContext'
+import { AppDataProvider } from './store/AppDataContext'
 import { AppShell } from './components/AppShell'
-import { LogScreen } from './screens/LogScreen'
-import { HistoryScreen } from './screens/HistoryScreen'
+import { CalendarScreen } from './screens/CalendarScreen'
+import { DayScreen } from './screens/DayScreen'
+import { MedicationsScreen } from './screens/MedicationsScreen'
 import { TrendsScreen } from './screens/TrendsScreen'
-import { MoreScreen } from './screens/MoreScreen'
+import { SettingsScreen } from './screens/SettingsScreen'
 import { ReportScreen } from './screens/ReportScreen'
 
 const router = createHashRouter([
   {
     element: <AppShell />,
     children: [
-      { path: '/', element: <LogScreen /> },
-      { path: '/history', element: <HistoryScreen /> },
-      { path: '/trends', element: <TrendsScreen /> },
-      { path: '/more', element: <MoreScreen /> },
+      { path: '/', element: <CalendarScreen /> },
+      { path: '/tag/:datum', element: <DayScreen /> },
+      { path: '/medikamente', element: <MedicationsScreen /> },
+      { path: '/verlauf', element: <TrendsScreen /> },
+      { path: '/mehr', element: <SettingsScreen /> },
+      { path: '*', element: <CalendarScreen /> },
     ],
   },
-  { path: '/report', element: <ReportScreen /> },
+  { path: '/bericht', element: <ReportScreen /> },
 ])
 
 export default function App() {
   return (
     <ThemeModeProvider>
-      <ReadingsProvider>
+      <AppDataProvider>
         <RouterProvider router={router} />
-      </ReadingsProvider>
+      </AppDataProvider>
     </ThemeModeProvider>
   )
 }

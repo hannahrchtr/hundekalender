@@ -1,7 +1,7 @@
 {
-  "name": "bplog",
+  "name": "gesundheitskalender",
   "version": "1.0.0",
-  "description": "A blood-pressure logging Progressive Web App. Log two readings a day in seconds, tag symptoms, view trends, and print a doctor-ready report. Your data stays on your device.",
+  "description": "Gesundheitskalender für Hunde: Atemfrequenz, Symptome, Medikamente und Termine. Alle Daten bleiben auf dem Gerät.",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
@@ -11,7 +11,7 @@
   },
   "keywords": [],
   "author": "",
-  "license": "ISC",
+  "license": "MIT",
   "dependencies": {
     "@emotion/react": "^11.14.0",
     "@emotion/styled": "^11.14.1",

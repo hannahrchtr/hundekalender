@@ -1,34 +1,46 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import 'fake-indexeddb/auto'
-import { render, screen, waitFor } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { ReadingsProvider } from '../store/ReadingsContext'
 import { DataSettings } from './DataSettings'
-import { replaceAll, newId, getAllReadings } from '../lib/db'
+import { loadAll, replaceAll, updateDay } from '../lib/db'
+import { emptyData } from '../lib/defaults'
 import { serialize } from '../lib/exportImport'
-import type { Reading } from '../lib/types'
+import { appData, day } from '../testData'
+import { renderScreen } from '../testUtils'
 
-function make(): Reading {
-  return { id: newId(), takenAt: '2026-06-17T08:00:00.000Z', period: 'morning', systolic: 120, diastolic: 80, pulse: 70, tags: [], note: '', createdAt: '2026-06-17T08:00:00.000Z' }
-}
+const backup = () =>
+  new File([serialize(appData({ days: [day('2026-06-10', { breathingRate: 22 })] }), 'x')], 'backup.json', { type: 'application/json' })
 
 describe('DataSettings', () => {
-  beforeEach(async () => { await replaceAll([]) })
-
-  it('imports a backup file and replaces data', async () => {
-    render(<ReadingsProvider><DataSettings /></ReadingsProvider>)
-    const backup = serialize([make()], new Date().toISOString())
-    const file = new File([backup], 'bplog-backup.json', { type: 'application/json' })
-    await userEvent.upload(screen.getByLabelText(/import backup file/i), file)
-    await waitFor(() => expect(screen.getByText(/import 1 readings/i)).toBeInTheDocument())
-    await userEvent.click(screen.getByRole('button', { name: 'Replace' }))
-    await waitFor(async () => expect(await getAllReadings()).toHaveLength(1))
+  beforeEach(async () => {
+    await replaceAll(emptyData())
+    await updateDay('2026-06-01', () => ({ note: 'vorhanden' }))
   })
 
-  it('shows an error for an invalid backup', async () => {
-    render(<ReadingsProvider><DataSettings /></ReadingsProvider>)
-    const file = new File(['not json'], 'bad.json', { type: 'application/json' })
-    await userEvent.upload(screen.getByLabelText(/import backup file/i), file)
-    await waitFor(() => expect(screen.getByText(/not valid json/i)).toBeInTheDocument())
+  it.each([
+    ['Zusammenführen', ['2026-06-01', '2026-06-10']],
+    ['Ersetzen', ['2026-06-10']],
+  ])('lädt ein Backup: %s', async (button, dates) => {
+    renderScreen(<DataSettings />)
+    await userEvent.upload(await screen.findByLabelText('Backup-Datei auswählen'), backup())
+    expect(await screen.findByText(/enthält 1 Tageseinträge/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: button }))
+    await waitFor(async () => expect((await loadAll()).days.map((d) => d.date)).toEqual(dates))
+  })
+
+  it('meldet eine ungültige Datei und ändert nichts', async () => {
+    renderScreen(<DataSettings />)
+    await userEvent.upload(await screen.findByLabelText('Backup-Datei auswählen'), new File(['kaputt'], 'x.json', { type: 'application/json' }))
+    expect(await screen.findByText(/kein gültiges Backup/)).toBeInTheDocument()
+    expect((await loadAll()).days).toHaveLength(1)
+  })
+
+  it('löscht alles erst nach Bestätigung', async () => {
+    renderScreen(<DataSettings />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Alle Daten löschen' }))
+    expect((await loadAll()).days).toHaveLength(1)
+    await userEvent.click(screen.getByRole('button', { name: 'Alles löschen' }))
+    await waitFor(async () => expect((await loadAll()).days).toHaveLength(0))
   })
 })

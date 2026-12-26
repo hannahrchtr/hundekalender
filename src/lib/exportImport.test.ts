@@ -1,37 +1,41 @@
 import { describe, it, expect } from 'vitest'
-import { serialize, parseBackup } from './exportImport'
-import type { Reading } from './types'
+import { parseBackup, serialize } from './exportImport'
+import { appData, appointment, day, doseEvent, med } from '../testData'
 
-const reading: Reading = {
-  id: 'a1',
-  takenAt: '2026-06-17T08:00:00.000Z',
-  period: 'morning',
-  systolic: 120,
-  diastolic: 80,
-  pulse: 70,
-  tags: ['headache'],
-  note: 'mild',
-  createdAt: '2026-06-17T08:00:00.000Z',
-}
+const full = appData({
+  days: [day('2026-06-10', { breathingRate: 22, symptomIds: ['standard-1'], answers: { husten: 'no' }, note: 'gut' })],
+  medications: [med()],
+  doseEvents: [doseEvent()],
+  appointments: [appointment(), appointment({ id: 't2', time: null })],
+  settings: { dogName: 'Bello', warnValue: 30 },
+})
+const file = (data: unknown, extra = {}) => JSON.stringify({ app: 'hundekalender', version: 1, exportedAt: 'x', data, ...extra })
 
-describe('serialize/parseBackup', () => {
-  it('round-trips readings', () => {
-    const text = serialize([reading], '2026-06-17T09:00:00.000Z')
-    expect(parseBackup(text)).toEqual([reading])
+describe('Backup', () => {
+  it('kommt vollständig wieder zurück', () => {
+    expect(parseBackup(serialize(full, '2026-06-17T09:00:00.000Z'))).toEqual(full)
   })
-  it('throws on invalid JSON', () => {
-    expect(() => parseBackup('{not json')).toThrow()
+  it('meldet unlesbare und fremde Dateien', () => {
+    expect(() => parseBackup('{kaputt')).toThrow(/JSON/)
+    expect(() => parseBackup('null')).toThrow(/kein Backup/)
+    expect(() => parseBackup(JSON.stringify({ app: 'andere' }))).toThrow(/kein Backup/)
   })
-  it('throws when the file is not a bplog backup', () => {
-    expect(() => parseBackup(JSON.stringify({ app: 'other', readings: [] }))).toThrow(/bplog/i)
+  it('lehnt alte bplog-Backups mit klarer Meldung ab', () => {
+    expect(() => parseBackup(JSON.stringify({ app: 'bplog', version: 1, readings: [] }))).toThrow(/bplog/)
   })
-  it('throws when a reading is missing required fields', () => {
-    const bad = JSON.stringify({ app: 'bplog', version: 1, exportedAt: 'x', readings: [{ id: '1' }] })
-    expect(() => parseBackup(bad)).toThrow()
+  it('lehnt unbekannte Versionen ab', () => {
+    expect(() => parseBackup(file(full, { version: 2 }))).toThrow(/Version/)
   })
-  it('throws when tags contains non-string elements', () => {
-    const badReading = { ...reading, tags: [1] }
-    const bad = JSON.stringify({ app: 'bplog', version: 1, exportedAt: 'x', readings: [badReading] })
-    expect(() => parseBackup(bad)).toThrow(/malformed/)
+  it.each([
+    ['ungültige Antwort', { ...full, days: [day('2026-06-10', { answers: { husten: 'vielleicht' as 'yes' } })] }],
+    ['ungültiges Datum', { ...full, days: [day('2026-02-30')] }],
+    ['Atemfrequenz 0', { ...full, days: [day('2026-06-10', { breathingRate: 0 })] }],
+    ['Medikament ohne Uhrzeit', { ...full, medications: [med({ plans: [{ from: '2026-06-01', dose: '1', times: [] }] })] }],
+    ['Gabe ohne Zeitstempel', { ...full, doseEvents: [doseEvent({ recordedAt: '' })] }],
+    ['fehlende Liste', { ...full, appointments: undefined }],
+    ['doppelte Tage', { ...full, days: [day('2026-06-10'), day('2026-06-10')] }],
+    ['fehlende Einstellungen', { ...full, settings: undefined }],
+  ])('lehnt ab: %s', (_name, data) => {
+    expect(() => parseBackup(file(data))).toThrow(/Backup/)
   })
 })

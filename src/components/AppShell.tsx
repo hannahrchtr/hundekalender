@@ -1,23 +1,28 @@
+import { useEffect } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { Box, BottomNavigation, BottomNavigationAction, Paper, Typography } from '@mui/material'
+import { Alert, Box, BottomNavigation, BottomNavigationAction, Paper, Snackbar, Typography } from '@mui/material'
 import { alpha } from '@mui/material/styles'
-import FavoriteRoundedIcon from '@mui/icons-material/FavoriteRounded'
-import MonitorHeartIcon from '@mui/icons-material/MonitorHeart'
-import HistoryIcon from '@mui/icons-material/History'
-import ShowChartIcon from '@mui/icons-material/ShowChart'
+import CalendarMonthRoundedIcon from '@mui/icons-material/CalendarMonthRounded'
+import MedicationRoundedIcon from '@mui/icons-material/MedicationRounded'
 import MoreHorizIcon from '@mui/icons-material/MoreHoriz'
+import PetsRoundedIcon from '@mui/icons-material/PetsRounded'
+import ShowChartIcon from '@mui/icons-material/ShowChart'
+import { useAppData } from '../store/useAppData'
 
 const TABS = [
-  { label: 'Log', value: '/', icon: <MonitorHeartIcon /> },
-  { label: 'History', value: '/history', icon: <HistoryIcon /> },
-  { label: 'Trends', value: '/trends', icon: <ShowChartIcon /> },
-  { label: 'More', value: '/more', icon: <MoreHorizIcon /> },
+  { label: 'Kalender', value: '/', icon: <CalendarMonthRoundedIcon /> },
+  { label: 'Medikamente', value: '/medikamente', icon: <MedicationRoundedIcon /> },
+  { label: 'Verlauf', value: '/verlauf', icon: <ShowChartIcon /> },
+  { label: 'Mehr', value: '/mehr', icon: <MoreHorizIcon /> },
 ]
 
 export function AppShell() {
-  const location = useLocation()
+  const { pathname } = useLocation()
   const navigate = useNavigate()
-  const current = TABS.some((t) => t.value === location.pathname) ? location.pathname : '/'
+  const { data, loading, loadFailed, saveError, dismissSaveError } = useAppData()
+  const current = TABS.some((t) => t.value === pathname) ? pathname : '/'
+
+  useEffect(() => { document.documentElement.scrollTop = 0 }, [pathname])
 
   return (
     <Box sx={{ pb: 12, minHeight: '100dvh' }}>
@@ -48,14 +53,14 @@ export function AppShell() {
             boxShadow: (t) => `0 8px 18px -8px ${alpha(t.palette.primary.main, 0.6)}`,
           }}
         >
-          <FavoriteRoundedIcon sx={{ fontSize: 19 }} />
+          <PetsRoundedIcon sx={{ fontSize: 19 }} />
         </Box>
         <Typography
           variant="h5"
           component="span"
           sx={{ fontWeight: 600, letterSpacing: '-0.02em', lineHeight: 1 }}
         >
-          bplog
+          {data.settings.dogName || 'Gesundheitskalender'}
         </Typography>
       </Box>
 
@@ -67,12 +72,29 @@ export function AppShell() {
           px: 2,
           py: 1.5,
           '@media (prefers-reduced-motion: no-preference)': {
-            animation: 'bplogRise .5s cubic-bezier(.2,.8,.2,1) both',
+            animation: 'kalenderRise .5s cubic-bezier(.2,.8,.2,1) both',
           },
         }}
       >
-        <Outlet />
+        {loadFailed ? (
+          <Alert severity="error">
+            Deine Daten konnten nicht geladen werden. Schließe andere Fenster der App und lade die Seite neu.
+            Im privaten Modus kann der Browser nichts speichern.
+          </Alert>
+        ) : (
+          !loading && <Outlet />
+        )}
       </Box>
+
+      <Snackbar
+        open={saveError}
+        onClose={(_, reason) => reason !== 'clickaway' && dismissSaveError()}
+        anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
+      >
+        <Alert severity="error" variant="filled" onClose={dismissSaveError} closeText="Schließen">
+          Speichern fehlgeschlagen. Die letzte Änderung ist nicht gesichert.
+        </Alert>
+      </Snackbar>
 
       <Box
         sx={{
@@ -89,6 +111,7 @@ export function AppShell() {
       >
         <Paper
           component="nav"
+          aria-label="Hauptnavigation"
           elevation={0}
           sx={{
             pointerEvents: 'auto',

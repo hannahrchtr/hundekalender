@@ -1,4 +1,5 @@
 import { createTheme, alpha, type Theme } from '@mui/material/styles'
+import { deDE } from '@mui/material/locale'
 
 const DISPLAY = '"Fraunces", Georgia, "Times New Roman", serif'
 const BODY = '"Manrope", system-ui, -apple-system, "Segoe UI", sans-serif'
@@ -67,7 +68,7 @@ export function buildTheme(mode: 'light' | 'dark'): Theme {
             backgroundAttachment: 'fixed',
           },
           '::selection': { backgroundColor: alpha(primaryMain, 0.24) },
-          '@keyframes bplogRise': {
+          '@keyframes kalenderRise': {
             from: { opacity: 0, transform: 'translateY(10px)' },
             to: { opacity: 1, transform: 'translateY(0)' },
           },
@@ -165,5 +166,5 @@ export function buildTheme(mode: 'light' | 'dark'): Theme {
         },
       },
     },
-  })
+  }, deDE)
 }

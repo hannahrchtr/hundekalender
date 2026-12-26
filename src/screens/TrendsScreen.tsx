@@ -1,27 +1,40 @@
 import { useMemo, useState } from 'react'
 import { Stack, Typography } from '@mui/material'
-import { useReadings } from '../store/useReadings'
-import { filterByDays, summarize } from '../lib/stats'
+import { useAppData } from '../store/useAppData'
+import { useNow } from '../store/useNow'
+import { inRange, rangeFor, summarizeBreathing } from '../lib/stats'
+import { formatDay } from '../lib/dates'
+import { AnswerSummary, relevantQuestions } from '../components/AnswerSummary'
 import { RangePicker } from '../components/RangePicker'
 import { SummaryStats } from '../components/SummaryStats'
 import { TrendChart } from '../components/TrendChart'
 
 export function TrendsScreen() {
-  const { readings } = useReadings()
+  const { data } = useAppData()
+  const { today } = useNow()
   const [days, setDays] = useState<number | null>(30)
-  const filtered = useMemo(() => filterByDays(readings, days, new Date()), [readings, days])
-  const summary = useMemo(() => summarize(filtered), [filtered])
+  const range = useMemo(() => rangeFor(days, today, data), [days, today, data])
+  const entries = useMemo(() => inRange(data.days, range), [data.days, range])
+  const summary = useMemo(() => summarizeBreathing(entries), [entries])
 
   return (
     <Stack spacing={2}>
-      <Typography variant="h5" component="h1">Trends</Typography>
+      <Typography variant="h5" component="h1">Verlauf</Typography>
       <RangePicker value={days} onChange={setDays} />
-      {filtered.length === 0 ? (
-        <Typography color="text.secondary">No readings in this range.</Typography>
-      ) : (
+      <Typography variant="body2" color="text.secondary">{formatDay(range.from)} bis {formatDay(range.to)}</Typography>
+      <Typography variant="subtitle1" component="h2">Atemfrequenz</Typography>
+      {summary ? (
         <>
-          <TrendChart readings={filtered} />
+          <TrendChart days={entries} warnValue={data.settings.warnValue} />
           <SummaryStats summary={summary} />
+        </>
+      ) : (
+        <Typography color="text.secondary">Keine Messwerte in diesem Zeitraum.</Typography>
+      )}
+      {relevantQuestions(data, range).length > 0 && (
+        <>
+          <Typography variant="subtitle1" component="h2">Fragen (Anzahl Tage)</Typography>
+          <AnswerSummary data={data} range={range} />
         </>
       )}
     </Stack>

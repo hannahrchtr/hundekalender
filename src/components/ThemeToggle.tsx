@@ -6,14 +6,14 @@ export function ThemeToggle() {
   const { mode, setMode } = useContext(ThemeModeContext)
   return (
     <Stack spacing={1}>
-      <Typography variant="subtitle1">Appearance</Typography>
+      <Typography variant="subtitle1" component="h2">Darstellung</Typography>
       <ToggleButtonGroup
-        exclusive value={mode} aria-label="Theme"
+        exclusive value={mode} aria-label="Darstellung"
         onChange={(_, v) => v && setMode(v)}
       >
-        <ToggleButton value="system" aria-label="System">System</ToggleButton>
-        <ToggleButton value="light" aria-label="Light">Light</ToggleButton>
-        <ToggleButton value="dark" aria-label="Dark">Dark</ToggleButton>
+        <ToggleButton value="system">System</ToggleButton>
+        <ToggleButton value="light">Hell</ToggleButton>
+        <ToggleButton value="dark">Dunkel</ToggleButton>
       </ToggleButtonGroup>
     </Stack>
   )

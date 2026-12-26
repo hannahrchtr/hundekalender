@@ -3,29 +3,40 @@ import 'fake-indexeddb/auto'
 import { render, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { axe } from 'jest-axe'
-import { ReadingsProvider } from './store/ReadingsContext'
-import { LogScreen } from './screens/LogScreen'
-import { HistoryScreen } from './screens/HistoryScreen'
+import { AppDataProvider } from './store/AppDataContext'
+import { CalendarScreen } from './screens/CalendarScreen'
+import { DayScreen } from './screens/DayScreen'
+import { MedicationsScreen } from './screens/MedicationsScreen'
+import { ReportScreen } from './screens/ReportScreen'
+import { SettingsScreen } from './screens/SettingsScreen'
 import { TrendsScreen } from './screens/TrendsScreen'
-import { replaceAll, newId } from './lib/db'
-import type { Reading } from './lib/types'
+import { replaceAll } from './lib/db'
+import { toKey } from './lib/dates'
+import { appData, appointment, day, med } from './testData'
+import { renderScreen } from './testUtils'
 
-function make(): Reading {
-  return { id: newId(), takenAt: '2026-06-17T08:00:00.000Z', period: 'morning', systolic: 130, diastolic: 85, pulse: 70, tags: ['Headache'], note: 'mild', createdAt: '2026-06-17T08:00:00.000Z' }
-}
+const today = toKey(new Date())
 
-async function check(ui: React.ReactElement) {
-  const { container } = render(
-    <MemoryRouter><ReadingsProvider>{ui}</ReadingsProvider></MemoryRouter>,
-  )
+async function check(container: HTMLElement) {
   await waitFor(() => expect(container.querySelector('h1')).toBeInTheDocument())
-  const results = await axe(container)
-  expect(results).toHaveNoViolations()
+  expect(await axe(container)).toHaveNoViolations()
 }
 
-describe('accessibility', () => {
-  beforeEach(async () => { await replaceAll([make()]) })
-  it('Log screen has no axe violations', async () => { await check(<LogScreen />) })
-  it('History screen has no axe violations', async () => { await check(<HistoryScreen />) })
-  it('Trends screen has no axe violations', async () => { await check(<TrendsScreen />) })
+describe('Barrierefreiheit', () => {
+  beforeEach(async () => {
+    await replaceAll(appData({
+      days: [day(today, { breathingRate: 24, answers: { husten: 'yes' }, symptomIds: ['standard-1'], note: 'ruhig' })],
+      medications: [med()],
+      appointments: [appointment({ date: today })],
+      settings: { dogName: 'Bello', warnValue: 20 },
+    }))
+  })
+  it('Kalender', async () => { await check(renderScreen(<CalendarScreen />).container) })
+  it('Tag', async () => { await check(renderScreen(<DayScreen />, { path: '/tag/:datum', route: `/tag/${today}` }).container) })
+  it('Medikamente', async () => { await check(renderScreen(<MedicationsScreen />, { path: '/medikamente' }).container) })
+  it('Verlauf', async () => { await check(renderScreen(<TrendsScreen />, { path: '/verlauf' }).container) })
+  it('Mehr', async () => { await check(renderScreen(<SettingsScreen />, { path: '/mehr' }).container) })
+  it('Bericht', async () => {
+    await check(render(<MemoryRouter><AppDataProvider><ReportScreen /></AppDataProvider></MemoryRouter>).container)
+  })
 })
